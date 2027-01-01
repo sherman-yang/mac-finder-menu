@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- One command installs and updates everything. `install.sh` downloads the project
+  when it runs without a clone, and installs what is missing: Apple's Command Line
+  Tools and `applesauce`. Homebrew is no longer needed.
+- Compress also finds `applesauce` in `/usr/local/bin`.
+
 ## 1.0.1
 
 - Security: another program on the same Mac could start the host app with a

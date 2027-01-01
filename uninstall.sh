@@ -11,7 +11,7 @@ EXT_ID="local.afsc.FinderMenu.Extension"
 APP_DEST="/Applications/$APP_NAME.app"
 SERVICES="$HOME/Library/Services"
 OWNER_KEY="MacFinderMenuOwned"     # must match build_quickactions.py
-SUPPORT="$HOME/Library/Application Support/AFSCFinderMenu"   # spool for menu clicks
+SUPPORT="$HOME/Library/Application Support/AFSCFinderMenu"   # menu clicks, downloaded applesauce
 
 if [ -d "$APP_DEST" ]; then
 	pluginkit -r "$APP_DEST/Contents/PlugIns/AFSCFinderExtension.appex" 2>/dev/null || true

@@ -10,11 +10,10 @@ does something else: it makes a ZIP archive.
 ## With mac-finder-menu
 
 ```sh
-brew install Dr-Emann/homebrew-tap/applesauce
-git clone https://github.com/sherman-yang/mac-finder-menu.git
-cd mac-finder-menu
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/sherman-yang/mac-finder-menu/main/install.sh | bash
 ```
+
+This also installs `applesauce` if you don't have it.
 
 The menu item checks every file after compressing it (`--verify`), skips files
 that are open for writing, refuses system folders, your home folder and whole
@@ -23,7 +22,7 @@ with iCloud turned on, it is in the Quick Actions or Services submenu.
 
 ## With your own Automator Quick Action
 
-1. Install `applesauce` as above.
+1. Install `applesauce`: `brew install Dr-Emann/homebrew-tap/applesauce`.
 2. In Automator, make a new **Quick Action** that receives **files or folders** in
    **Finder**.
 3. Add **Run Shell Script**, with the shell `/bin/zsh` and **Pass input: as

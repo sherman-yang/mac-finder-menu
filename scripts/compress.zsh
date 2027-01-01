@@ -3,7 +3,12 @@
 emulate -L zsh
 zmodload -F zsh/stat b:zstat
 
-APPLESAUCE=/opt/homebrew/bin/applesauce
+# The first one found is used; install.sh puts its own copy in the last place.
+APPLESAUCE=""
+for candidate in /opt/homebrew/bin/applesauce /usr/local/bin/applesauce \
+	"$HOME/Library/Application Support/AFSCFinderMenu/bin/applesauce"; do
+	[[ -x $candidate ]] && { APPLESAUCE=$candidate; break }
+done
 SF_RESTRICTED=0x80000     # SIP flag on /System, /usr, /bin, /sbin
 
 alert() {
@@ -134,12 +139,9 @@ refresh_open_writers() {  # fails when the open files cannot be listed
 
 (( $# )) || exit 0
 
-if [[ ! -x $APPLESAUCE ]]; then
-	alert "applesauce not found" "Expected at:
-$APPLESAUCE
-
-Install it with:
-brew install Dr-Emann/homebrew-tap/applesauce"
+if [[ -z $APPLESAUCE ]]; then
+	alert "applesauce not found" "Run the install command of mac-finder-menu again. It installs applesauce:
+https://github.com/sherman-yang/mac-finder-menu#install"
 	exit 1
 fi
 
@@ -325,4 +327,4 @@ After:    $(human $after)
 Saved:    $(human $saved)   (${pct}%)
 ${skip_block}
 Editing a file drops its compression — re-run this action after changes.
-Undo with:  applesauce decompress <path>"
+Undo with:  ${(q-)APPLESAUCE} decompress <path>"

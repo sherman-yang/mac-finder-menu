@@ -18,17 +18,28 @@ are declared in source, and you build and install from Terminal.
 
 ## Install
 
+Paste this into Terminal:
+
 ```sh
-git clone https://github.com/sherman-yang/mac-finder-menu.git
-cd mac-finder-menu
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/sherman-yang/mac-finder-menu/main/install.sh | bash
 ```
 
-`install.sh` builds and installs both front-ends, registers the extension with
-`pluginkit`, and restarts Finder. Then right-click any file or folder outside
-iCloud Desktop/Documents. If the items do not appear, check that the extension
-is enabled under **System Settings → General → Login Items & Extensions →
-Extensions → Finder**.
+Then right-click any file or folder outside iCloud Desktop/Documents.
+
+The command downloads the project to `~/mac-finder-menu`, installs what is missing
+(Apple's Command Line Tools and `applesauce`), builds the menu on your Mac and
+restarts Finder. Run the same command again to update. It needs macOS 26 or later,
+but no full Xcode, no Apple Developer account and no Homebrew.
+
+To read the code first, clone it and run the same script:
+
+```sh
+git clone https://github.com/sherman-yang/mac-finder-menu.git ~/mac-finder-menu
+~/mac-finder-menu/install.sh
+```
+
+If the items do not appear, turn the extension on under **System Settings → General
+→ Login Items & Extensions → Extensions → Finder**.
 
 ## Menu items included
 
@@ -103,6 +114,8 @@ is actually compressed and how much is left on the table.
 
 ## Add your own menu item
 
+Work in the folder of the project, `~/mac-finder-menu` after the one-line install.
+
 1. Write `scripts/<name>.zsh`. It receives the selected paths as `"$@"`. For
    example, `scripts/terminal.zsh` opens Terminal in the selected folder, or in
    the folder that holds the selected file:
@@ -141,6 +154,9 @@ is actually compressed and how much is left on the table.
 4. Run `./install.sh` again. It also removes previously installed Quick Actions
    that are no longer built, keyed on the `MacFinderMenuOwned` marker.
 
+Step 2 changes a file of the project, so the one-line update stops instead of
+overwriting it. It prints the command that updates and keeps your changes.
+
 The build copies every `scripts/*.zsh` into the host app, so there is nothing to
 edit in `build.sh`. Top-level items run with `zsh -f`, a UTF-8 locale and a `PATH`
 of system folders only, so write the full path of other tools, such as
@@ -150,17 +166,17 @@ example, `showsize.zsh` the most complete.
 ## Requirements
 
 - macOS 26.0 or later (verified on 26.6 and 27.2.1, Apple Silicon)
-- Xcode **Command Line Tools** (`swiftc`, `codesign`) — full Xcode is not needed
+- Xcode **Command Line Tools** (`swiftc`, `codesign`) — full Xcode is not needed.
+  `install.sh` starts their installation if they are missing.
 - **No Apple Developer account.** The extension is ad-hoc signed. It must be
   sandboxed, which is a hard requirement of `pkd`, but a signing identity is not.
 
 Per-menu-item requirements, each reported in a dialog if missing:
 
-- **Compress (APFS Transparent)** needs `applesauce` at
-  `/opt/homebrew/bin/applesauce`:
-  ```
-  brew install Dr-Emann/homebrew-tap/applesauce
-  ```
+- **Compress (APFS Transparent)** needs `applesauce`. It uses the one from Homebrew
+  (`/opt/homebrew/bin` or `/usr/local/bin`). If there is none, `install.sh` downloads
+  the official release, checks its SHA-256 checksum and puts it into
+  `~/Library/Application Support/AFSCFinderMenu/bin`.
 - **Open in VS Code (New Window)** and **Add to VS Code Workspace** need Visual
   Studio Code in `/Applications` or `~/Applications` (Spotlight is used as a
   fallback). Adding to an existing workspace additionally needs the bundled
@@ -283,17 +299,19 @@ tools/repair-quarantine.sh --apply <dir>    # remove the marks
 
 ## Uninstall
 
-```
-./uninstall.sh
+```sh
+~/mac-finder-menu/uninstall.sh
 ```
 
 Removes the app, the Quick Actions that carry this project's marker, and the
-folder in `~/Library/Application Support/AFSCFinderMenu` that passes menu clicks
-to the host app.
+folder `~/Library/Application Support/AFSCFinderMenu`, which passes menu clicks to
+the host app and holds the downloaded `applesauce`. The project folder stays.
 
 Files compressed by the bundled action are untouched and stay readable —
 compression is a filesystem feature, not something this tool has to be present
-for. To undo compression itself: `applesauce decompress <path>`.
+for. To undo the compression itself, run `applesauce decompress <path>`. With the
+downloaded copy, do that before uninstalling:
+`~/Library/Application\ Support/AFSCFinderMenu/bin/applesauce decompress <path>`.
 
 ## Layout
 
