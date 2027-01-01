@@ -1,10 +1,32 @@
 # mac-finder-menu
 
-Add your own items to the macOS Finder right-click menu.
+Run your own shell scripts from the macOS Finder right-click menu. Each menu
+item is a plain `zsh` script that receives the selected files and folders as
+arguments, and it appears at the **top level** of the context menu, not inside
+the Services submenu.
 
-Each menu item is a plain `zsh` script that receives the selected file and
-folder paths as arguments. The project handles the part that is actually hard:
-getting an item to show up in Finder's context menu at all.
+mac-finder-menu builds a Finder Sync extension on your Mac with the Xcode
+Command Line Tools. Full Xcode and an Apple Developer account are not needed.
+Four items are included: two for VS Code, APFS transparent compression, and the
+real size on disk.
+
+**Good for you if** you write small scripts and want them one right-click away.
+**Not for you if** you want a ready-made app with a settings window: menu items
+are declared in source, and you build and install from Terminal.
+
+## Install
+
+```sh
+git clone https://github.com/sherman-yang/mac-finder-menu.git
+cd mac-finder-menu
+./install.sh
+```
+
+`install.sh` builds and installs both front-ends, registers the extension with
+`pluginkit`, and restarts Finder. Then right-click any file or folder outside
+iCloud Desktop/Documents. If the items do not appear, check that the extension
+is enabled under **System Settings → General → Login Items & Extensions →
+Extensions → Finder**.
 
 ## Menu items included
 
@@ -40,11 +62,13 @@ Refuses to touch:
 | SIP-protected system paths | `SF_RESTRICTED` (`0x80000`) on the target — no hardcoded path list |
 | Volume roots | the target is itself a mount point |
 | Home folder root | target equals `${HOME:A}` |
+| Folders that contain your home folder or a mounted volume | `/Users`, `/Volumes` and the like, from the same mount table |
 | Non-APFS/HFS+ volumes | filesystem type from `mount`, matched to the longest containing mount point |
-| Files open for writing | `lsof` snapshot refreshed between batches (≤5 s stale); compression swaps the inode, so a writer on the old one would lose data. Only w/u modes are excluded — replacing under a reader is safe |
+| Files open for writing | `lsof` snapshot refreshed between batches (≤5 s stale), matched by device and inode; without a snapshot nothing is compressed; compression swaps the inode, so a writer on the old one would lose data. Only w/u modes are excluded — replacing under a reader is safe |
 
-Skipped items are listed with their reason in the result dialog; the rest of the
-selection is still processed.
+Skipped items are listed with their reason in the result dialog, together with
+folders that could not be read and the number of files left uncompressed; the
+rest of the selection is still processed.
 
 ### Open in VS Code (New Window) / Add to VS Code Workspace
 
@@ -74,6 +98,69 @@ Reports real on-disk usage vs logical size, plus compression coverage: how many
 files are compressed, how many are not, and how much those still occupy. Finder
 itself shows only the logical size, so this is the way to see whether a folder
 is actually compressed and how much is left on the table.
+
+## Add your own menu item
+
+1. Write `scripts/<name>.zsh`. It receives the selected paths as `"$@"`. For
+   example, `scripts/terminal.zsh` opens Terminal in the selected folder, or in
+   the folder that holds the selected file:
+
+   ```zsh
+   emulate -L zsh
+   for p in "$@"; do
+   	[[ -d $p ]] || p=${p:h}
+   	/usr/bin/open -a Terminal "$p"
+   done
+   ```
+
+2. Register it in `finder-extension/src/FinderSyncExt.swift`. In `menu(for:)`,
+   before `return menu` at the end:
+
+   ```swift
+   let terminal = NSMenuItem(
+       title: "Open in Terminal",
+       action: #selector(runTerminal(_:)),
+       keyEquivalent: "")
+   terminal.target = self
+   menu.addItem(terminal)
+   ```
+
+   and next to the other actions:
+
+   ```swift
+   @objc func runTerminal(_ sender: AnyObject?) {
+       run(script: "terminal")
+   }
+   ```
+
+3. Only if the item should also work on iCloud Desktop/Documents, add an entry
+   to `ACTIONS` in `quick-actions/build_quickactions.py`. It then appears in the
+   Services submenu too.
+4. Run `./install.sh` again. It also removes previously installed Quick Actions
+   that are no longer built, keyed on the `MacFinderMenuOwned` marker.
+
+The build copies every `scripts/*.zsh` into the host app, so there is nothing to
+edit in `build.sh`. To show a result, use `osascript`: `vscode.zsh` is a short
+example, `showsize.zsh` the most complete.
+
+## Requirements
+
+- macOS 26.0 or later (verified on 26.6 and 27.2.1, Apple Silicon)
+- Xcode **Command Line Tools** (`swiftc`, `codesign`) — full Xcode is not needed
+- **No Apple Developer account.** The extension is ad-hoc signed. It must be
+  sandboxed, which is a hard requirement of `pkd`, but a signing identity is not.
+
+Per-menu-item requirements, each reported in a dialog if missing:
+
+- **Compress (APFS Transparent)** needs `applesauce` at
+  `/opt/homebrew/bin/applesauce`:
+  ```
+  brew install Dr-Emann/homebrew-tap/applesauce
+  ```
+- **Open in VS Code (New Window)** and **Add to VS Code Workspace** need Visual
+  Studio Code in `/Applications` or `~/Applications` (Spotlight is used as a
+  fallback). Adding to an existing workspace additionally needs the bundled
+  `code` CLI, since LaunchServices cannot express it.
 
 ## How menu items get into Finder
 
@@ -106,62 +193,56 @@ order they are added in `menu(for:)` — the two VS Code items first. The
 Services submenu is sorted alphabetically by macOS; item order there is not
 controllable.
 
-## Adding your own menu item
+## Questions
 
-1. Write `scripts/<name>.zsh`. It receives the selected paths as `"$@"`. Show a
-   result with `osascript` if the action needs one — `vscode.zsh` is the
-   shortest example, `showsize.zsh` the most complete.
-2. Register it:
-   - `finder-extension/src/FinderSyncExt.swift` — add an `NSMenuItem` in
-     `menu(for:)` plus an `@objc` action calling `run(script:)`
-   - `quick-actions/build_quickactions.py` — add an entry to `ACTIONS` only if
-     the item should also appear in the Services submenu (the iCloud
-     Desktop/Documents fallback)
-3. `./install.sh` — it also removes previously installed Quick Actions that are
-   no longer built, keyed on the `MacFinderMenuOwned` marker
+### Can I build a Finder Sync extension without an Apple Developer account?
 
-The build copies every `scripts/*.zsh` into the extension, so there is nothing
-to edit in `build.sh`. Menu items are declared in source rather than in a config
-file, so adding one means editing those two places.
+A FinderSync extension that you build on your own Mac needs no Apple Developer
+account: an ad-hoc signature (`codesign -s -`) is enough, measured on macOS 26.6. The extension must carry
+the `com.apple.security.app-sandbox` entitlement: without it, `pluginkit` exits 0
+and registers nothing.
 
-## Requirements
+### Why does my FinderSync extension not show up in Finder?
 
-- macOS 26.0 or later (built and verified on 26.6, Apple Silicon)
-- Xcode **Command Line Tools** (`swiftc`, `codesign`) — full Xcode is not needed
-- **No Apple Developer account.** The extension is ad-hoc signed. It must be
-  sandboxed, which is a hard requirement of `pkd`, but a signing identity is not.
-Per-menu-item requirements, each reported in a dialog if missing:
+mac-finder-menu ran into four causes on macOS 26.6: the sandbox entitlement is
+missing, the app is in `~/Applications` instead of `/Applications`, a key is
+missing in the extension's `Info.plist` (`NSPrincipalClass`, `LSUIElement`,
+`CFBundleSupportedPlatforms`, `CFBundlePackageType`), or the folder is managed by
+iCloud. The reason is only in the log:
+`log stream --style compact --predicate 'process == "pkd"'`.
 
-- **Compress (APFS Transparent)** needs `applesauce` at
-  `/opt/homebrew/bin/applesauce`:
-  ```
-  brew install Dr-Emann/homebrew-tap/applesauce
-  ```
-- **Open in VS Code (New Window)** and **Add to VS Code Workspace** need Visual
-  Studio Code in `/Applications` or `~/Applications` (Spotlight is used as a
-  fallback). Adding to an existing workspace additionally needs the bundled
-  `code` CLI, since LaunchServices cannot express it.
+### Why are the menu items missing on my Desktop and in Documents?
 
-## Install
+With "Desktop & Documents Folders" turned on in iCloud, Finder hides the items of
+FinderSync extensions there. Use the Services submenu instead: "Compress (APFS
+Transparent)" and "Show Actual Size on Disk" are installed there as well. The two
+VS Code items are not.
 
+### Why does a script work in Terminal but fail from a Finder extension?
+
+A Finder Sync extension has to run in the App Sandbox, and every program it
+starts inherits that sandbox. Command line tools such as VS Code's `code` then
+fail without a message. mac-finder-menu passes each click to a host app outside
+the sandbox, so your scripts run with your normal user rights.
+
+### Why is a file no longer compressed after I edited it?
+
+APFS transparent compression belongs to the stored file, and macOS writes an
+edited file back uncompressed. New files in a compressed folder are not
+compressed either. It suits archives more than folders you work in. Run the menu
+item again after changes.
+
+### "Apple could not verify … is free of malware" after compressing a folder
+
+Builds from before 2026-08-05 marked the files they compressed with
+`com.apple.quarantine`, and macOS then blocks native extensions (`.so`,
+`.dylib`), for example in a Python virtualenv. Update, then check and repair the
+folder. The tool removes only marks set by this project:
+
+```sh
+tools/repair-quarantine.sh <dir>            # report only
+tools/repair-quarantine.sh --apply <dir>    # remove the marks
 ```
-./install.sh
-```
-
-Builds and installs both front-ends, registers the extension with `pluginkit`,
-and restarts Finder. If the top-level items do not appear, check the extension
-is enabled under **System Settings → General → Login Items & Extensions →
-Extensions → Finder**.
-
-## Uninstall
-
-```
-./uninstall.sh
-```
-
-Files compressed by the bundled action are untouched and stay readable —
-compression is a filesystem feature, not something this tool has to be present
-for. To undo compression itself: `applesauce decompress <path>`.
 
 ## Limitations
 
@@ -176,15 +257,19 @@ for. To undo compression itself: `applesauce decompress <path>`.
   carry no "already tried" marker. Details and measurements in
   [docs/FINDINGS.md](docs/FINDINGS.md).
 
-**If you used a build from before the broker change**, compressed files were
-created by a sandboxed process and so were stamped with `com.apple.quarantine`,
-which makes Gatekeeper block native extensions (`.so`, `.dylib`) on load — a
-virtualenv compressed by such a build stops importing. Audit and repair:
+## Uninstall
 
-```sh
-find ~/your-projects -type f -xattrname com.apple.quarantine   # single fast pass
-xattr -dr com.apple.quarantine <dir>                           # strip
 ```
+./uninstall.sh
+```
+
+Removes the app, the Quick Actions that carry this project's marker, and the
+folder in `~/Library/Application Support/AFSCFinderMenu` that passes menu clicks
+to the host app.
+
+Files compressed by the bundled action are untouched and stay readable —
+compression is a filesystem feature, not something this tool has to be present
+for. To undo compression itself: `applesauce decompress <path>`.
 
 ## Layout
 
@@ -193,13 +278,25 @@ scripts/              the menu item scripts — single source of truth
 finder-extension/     Swift FinderSync app extension (top-level menu items)
   src/                FinderSyncExt.swift, host.swift
   ext.entitlements    app-sandbox only (pkd requires it; actions run in the host)
+  host.entitlements   hardened runtime: lets scripts ask to control other apps
   build.sh
 quick-actions/        Automator .workflow builder (Services submenu)
+tools/                repair-quarantine.sh, for folders compressed by old builds
 install.sh
 uninstall.sh
 docs/FINDINGS.md      measured macOS behaviour behind every design decision
 ```
 
+## Help and contributing
+
+[Open an issue](https://github.com/sherman-yang/mac-finder-menu/issues) for a
+problem or an idea. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to change and
+check the code, [SECURITY.md](SECURITY.md) how to report a security problem, and
+[CHANGELOG.md](CHANGELOG.md) what changed.
+
+If a menu item of yours works, a star helps others with the same need find the
+project.
+
 ## License
 
-MIT
+[MIT](LICENSE)

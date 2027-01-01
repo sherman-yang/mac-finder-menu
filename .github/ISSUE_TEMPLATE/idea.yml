@@ -1,0 +1,19 @@
+name: Idea
+description: A new menu item or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do from the right-click menu?
+      description: Any language is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: moment
+    attributes:
+      label: When did you last need this, and how did you do it?
+  - type: textarea
+    id: script
+    attributes:
+      label: Do you already have a script for it?

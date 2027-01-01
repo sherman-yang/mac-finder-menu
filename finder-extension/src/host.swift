@@ -8,14 +8,15 @@ import AppKit
 // sandboxed caller. So the extension writes the request to a spool directory
 // and launches this app bare; drain the spool, run each request's script
 // unsandboxed, and exit. Requests are claimed by atomic rename so concurrent
-// instances never run one twice, and anything older than a minute is discarded
-// as stale rather than replayed.
+// instances never run one twice, and anything already older than a minute when
+// this instance starts is discarded as stale rather than replayed.
 //
 // `--run <script> <path>…`: same execution path, arguments supplied directly.
 // Kept for command-line testing.
 //
 // UI mode (double-clicked, spool empty): explain where to switch the extension
-// on.
+// on. A spool that is empty but was in use moments ago means another instance took
+// the click this one was launched for; then exit without a dialog.
 @main
 enum Host {
     // The extension aims for the real-home spool, but home resolution inside the
@@ -29,6 +30,10 @@ enum Host {
             + "/Data/Library/Application Support/AFSCFinderMenu/spool",
     ]
 
+    /// How long after the last spool activity an empty spool still counts as a
+    /// menu click that another instance has handled.
+    static let clickWindow: TimeInterval = 30
+
     static func main() {
         let args = CommandLine.arguments
 
@@ -38,8 +43,16 @@ enum Host {
             exit(runScript(script, paths: paths))
         }
 
+        // Read before draining: claiming a request changes the directory itself.
+        let recentClick = spoolUsedRecently()
+
         if let status = drainSpool() {
             exit(status)
+        }
+
+        if recentClick {
+            NSLog("AFSC host: the request was handled by another instance")
+            exit(0)
         }
 
         let app = NSApplication.shared
@@ -59,6 +72,17 @@ enum Host {
         """
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    private static func spoolUsedRecently() -> Bool {
+        spoolDirs.contains { dir in
+            guard let changed = modificationDate(dir) else { return false }
+            return Date().timeIntervalSince(changed) < clickWindow
+        }
+    }
+
+    private static func modificationDate(_ path: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }
 
     /// Returns nil when there was nothing to process (→ UI mode).
@@ -86,15 +110,21 @@ enum Host {
         var processed = false
         var status: Int32 = 0
 
-        for name in entries.sorted() where name.hasSuffix(".json") {
+        // Judge the age of every request now. A later one may wait behind a long
+        // running script, and that wait must not make it look stale.
+        let requests = entries.sorted().filter { $0.hasSuffix(".json") }.map { name in
+            (name: name,
+             age: modificationDate(spoolDir + "/" + name).map { Date().timeIntervalSince($0) } ?? 0)
+        }
+
+        for (name, age) in requests {
             let path = spoolDir + "/" + name
             let claimed = path + ".claimed-\(getpid())"
             // Atomic claim: whichever instance wins the rename owns the request.
             guard (try? fm.moveItem(atPath: path, toPath: claimed)) != nil else { continue }
             defer { try? fm.removeItem(atPath: claimed) }
 
-            if let age = try? fm.attributesOfItem(atPath: claimed)[.modificationDate] as? Date,
-               Date().timeIntervalSince(age) > 60 {
+            if age > 60 {
                 NSLog("AFSC host: discarding stale request \(name)")
                 continue
             }

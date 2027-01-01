@@ -20,6 +20,7 @@ set -euo pipefail
 
 AGENT="AFSCFinderExtension"
 APPLY=0
+STATUS=0
 declare -a DIRS=()
 
 for arg in "$@"; do
@@ -47,7 +48,7 @@ for dir in "${DIRS[@]}"; do
 
 	# find -xattrname is a single-pass predicate; xattr is read in batches so the
 	# scan does not fork once per file (that turns minutes into seconds).
-	APPLY="$APPLY" AGENT="$AGENT" /usr/bin/perl - "$dir" <<'PERL'
+	APPLY="$APPLY" AGENT="$AGENT" /usr/bin/perl - "$dir" <<'PERL' || STATUS=1
 use strict;
 use warnings;
 
@@ -55,26 +56,55 @@ my ($dir)  = @ARGV;
 my $apply  = $ENV{APPLY};
 my $agent  = $ENV{AGENT};
 
-open(my $find, "-|", "find", $dir, "-type", "f", "-xattrname", "com.apple.quarantine")
-	or die "find failed: $!";
-my @files;
-while (<$find>) { chomp; push @files, $_ }
-close $find;
+# A quarantine value: flags;time;agent;id
+my $value = qr/[0-9a-fA-F]+;[0-9a-fA-F]*;[^;\n]*(?:;[^\n]*)?/;
+
+sub xattr_p {
+	open(my $x, "-|", "xattr", "-p", "com.apple.quarantine", @_) or return "";
+	local $/;
+	my $out = <$x>;
+	close $x;
+	return $out // "";
+}
+
+# path => value. Names may contain ": " or a newline, so the output is matched
+# against the exact paths that were asked for, never split at a separator. A file
+# that does not match is read again alone, where the output is only its value.
+sub marks {
+	my @paths = @_;
+	my %mark;
+	while (my @chunk = splice(@paths, 0, 400)) {
+		if (@chunk > 1) {
+			my $out = xattr_p(@chunk);
+			for my $path (@chunk) {
+				$mark{$path} = $1 if $out =~ /\G\Q$path\E: ($value)\n/gc;
+			}
+		}
+		for my $path (grep { !exists $mark{$_} } @chunk) {
+			$mark{$path} = $1 if xattr_p($path) =~ /\A($value)\n?\z/;
+		}
+	}
+	return %mark;
+}
+
+sub agent_of { return (split /;/, $_[0])[2] // '' }
+
+sub marked_files {
+	open(my $find, "-|", "find", $dir, "-type", "f", "-xattrname", "com.apple.quarantine", "-print0")
+		or die "find failed: $!";
+	local $/ = "\0";
+	my @files = <$find>;
+	chomp @files;
+	close $find;
+	return @files;
+}
 
 my (@ours, %other);
-while (my @chunk = splice(@files, 0, 400)) {
-	open(my $x, "-|", "xattr", "-p", "com.apple.quarantine", @chunk) or next;
-	my $i = 0;
-	while (my $line = <$x>) {
-		chomp $line;
-		# With several files, xattr prefixes each value with "path: ".
-		my $path = $chunk[$i];
-		if (@chunk > 1 && $line =~ s/^(.*?):\s//) { $path = $1 }
-		$i++;
-		my $who = (split /;/, $line)[2] // '(unknown)';
-		if ($who eq $agent) { push @ours, $path } else { $other{$who}++ }
-	}
-	close $x;
+my @files = marked_files();
+my %mark = marks(@files);
+for my $path (@files) {
+	my $who = exists $mark{$path} ? agent_of($mark{$path}) : '';
+	if ($who eq $agent) { push @ours, $path } else { $other{$who || '(unknown)'}++ }
 }
 
 printf "    marked by %s: %d\n", $agent, scalar @ours;
@@ -88,13 +118,20 @@ unless ($apply) {
 	exit 0;
 }
 
-my $done = 0;
-while (my @chunk = splice(@ours, 0, 400)) {
-	system("xattr", "-d", "com.apple.quarantine", @chunk) == 0
-		or warn "    xattr -d failed on a batch\n";
-	$done += @chunk;
+my @todo = @ours;
+while (my @chunk = splice(@todo, 0, 400)) {
+	system("xattr", "-d", "com.apple.quarantine", @chunk);
 }
-printf "    removed: %d\n", $done;
+
+# Count what is really gone, not what was asked for.
+my %still = map { $_ => 1 } marked_files();
+my @left = grep { $still{$_} } @ours;
+printf "    removed: %d\n", @ours - @left;
+if (@left) {
+	printf "    could not remove: %d\n", scalar @left;
+	print "      $_\n" for @left[0 .. ($#left > 9 ? 9 : $#left)];
+	exit 1;
+}
 PERL
 done
 
@@ -102,3 +139,4 @@ if (( APPLY == 0 )); then
 	echo
 	echo "Nothing changed. Re-run with --apply to remove the marks."
 fi
+exit "$STATUS"

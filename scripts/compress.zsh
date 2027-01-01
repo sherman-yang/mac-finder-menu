@@ -1,6 +1,7 @@
 # Finder Quick Action — "Compress (APFS Transparent)"
 # macOS-only by design: BSD stat/du, /sbin/mount, zsh idioms and osascript are intentional.
 emulate -L zsh
+zmodload -F zsh/stat b:zstat
 
 APPLESAUCE=/opt/homebrew/bin/applesauce
 SF_RESTRICTED=0x80000     # SIP flag on /System, /usr, /bin, /sbin
@@ -63,6 +64,13 @@ mount_of() {  # -> "mountpoint<TAB>fstype" for the longest mount point containin
 	print -r -- "$best	$bestt"
 }
 
+mount_inside() {  # -> first mount point below $1, empty if there is none
+	local m
+	for m in $MP_POINTS; do
+		[[ $m == "$1"/* ]] && { print -r -- "$m"; return }
+	done
+}
+
 is_restricted() {  # SIP-protected?
 	local f
 	f=$(/usr/bin/stat -f %f "$1" 2>/dev/null) || return 1
@@ -87,24 +95,40 @@ is_restricted() {  # SIP-protected?
 # -n -P -l are load bearing: without them lsof does reverse DNS and port/user
 # lookups unrelated to files, costing ~13 s instead of ~0.4 s (measured).
 #
+# Files are matched by device and inode, never by path: lsof prints the resolved
+# path and escapes backslashes and, without a UTF-8 locale, every non-ASCII
+# character, so its text can differ from the path Finder handed over.
+#
 # Two limits by design: a file opened inside the residual window is still not
 # covered (a race, where without the guard it was a certainty); and an
 # unprivileged lsof cannot see files held open by root daemons.
 SNAP_TTL=${AFSC_SNAP_TTL:-5}
-typeset -A open_writers
+typeset -A open_writers st
 snap_taken=0
 
-refresh_open_writers() {
+refresh_open_writers() {  # fails when the open files cannot be listed
 	local now=$(/bin/date +%s)
 	(( now - snap_taken < SNAP_TTL )) && return 0
 	open_writers=()
-	local line
+	local line listed=0
 	while IFS= read -r line; do
-		open_writers[$line]=1
-	done < <(/usr/sbin/lsof -n -P -l -u "$UID" -F an 2>/dev/null \
+		if [[ $line == listed ]]; then
+			listed=1
+		else
+			# lsof prints the device in hex, zstat in decimal
+			open_writers[$(( ${line%%:*} )):${line#*:}]=1
+		fi
+	done < <(/usr/sbin/lsof -n -P -l -u "$UID" -F aDi 2>/dev/null \
 		| /usr/bin/awk '
-			/^a/   { mode = substr($0, 2) }
-			/^n\// { if (mode == "w" || mode == "u") print substr($0, 2) }')
+			/^f/ { mode = ""; dev = "" }
+			/^a/ { mode = substr($0, 2) }
+			/^D/ { dev = substr($0, 2) }
+			/^i/ { if (dev == "") next
+			       seen = 1
+			       if (mode == "w" || mode == "u") print dev ":" substr($0, 2) }
+			END  { if (seen) print "listed" }')
+	# This very script has files open, so an empty list means lsof did not work.
+	(( listed )) || return 1
 	snap_taken=$now
 }
 
@@ -144,8 +168,21 @@ for p in "$@"; do
 		continue
 	fi
 
-	if [[ $rp == $home_real ]]; then
+	# the home folder is also reachable below the Data volume's mount point
+	vis=${rp#/System/Volumes/Data}
+	if [[ $vis == $home_real ]]; then
 		skipped+=("$name — home folder root, too broad")
+		continue
+	fi
+
+	if [[ $home_real == "$vis"/* ]]; then
+		skipped+=("$name — contains your home folder, too broad")
+		continue
+	fi
+
+	inner=$(mount_inside "$rp")
+	if [[ -n $inner ]]; then
+		skipped+=("$name — contains the mounted volume $inner, too broad")
 		continue
 	fi
 
@@ -173,16 +210,24 @@ fi
 # Enumerating here rather than handing directories to applesauce is what makes
 # the open-writer exclusion possible at all. It also skips already-compressed
 # files at the find layer, so re-runs do less work. NUL-delimited, so paths with
-# spaces and newlines survive — though a newline path can never match lsof's
-# newline-delimited output, so it fails open: compressed, exactly as it would
-# have been before this guard existed.
-typeset -a files
-files=("${(@0)$(/usr/bin/find "${targets[@]}" -type f ! -flags compressed -print0 2>/dev/null)}")
+# spaces and newlines survive.
+find_errors=$(/usr/bin/mktemp -t compress) || exit 1
+trap '/bin/rm -f "$find_errors"' EXIT
+typeset -a files unreadable
+files=("${(@0)$(/usr/bin/find "${targets[@]}" -type f ! -flags compressed -print0 2>"$find_errors")}")
 # NUL-splitting leaves one empty element for an empty stream — drop empties.
 files=(${files:#})
 
+unreadable=("${(@f)$(/bin/cat "$find_errors")}")
+unreadable=(${unreadable:#})
+if (( $#unreadable )); then
+	skip_block+="Could not read $#unreadable folder(s) or item(s):"$'\n'
+	for s in "${(@)unreadable[1,5]}"; do skip_block+="• ${s#find: }"$'\n'; done
+	(( $#unreadable > 5 )) && skip_block+="• … and $(( $#unreadable - 5 )) more"$'\n'
+fi
+
 if (( $#files == 0 )); then
-	alert "Nothing to compress" "No uncompressed files in the selection.
+	alert "Nothing to compress" "Found no uncompressed files in the selection.
 ${skip_block}"
 	exit 0
 fi
@@ -196,18 +241,23 @@ BATCH=${AFSC_BATCH:-500}
 before=$(disk_kb "${targets[@]}")
 
 open_skipped=0
+gone=0
 compressed_count=0
+guard_failed=0
 rc=0
 output=""
 typeset -a batch eligible
 
 for (( i = 1; i <= $#files; i += BATCH )); do
 	batch=("${(@)files[i, i + BATCH - 1]}")
-	refresh_open_writers
+	# Without the list nothing protects a file that is being written: stop here.
+	refresh_open_writers || { guard_failed=1; break }
 
 	eligible=()
 	for f in "${batch[@]}"; do
-		if [[ -n ${open_writers[$f]-} ]]; then
+		if ! zstat -LH st -- "$f" 2>/dev/null; then
+			(( gone++ ))        # cannot be identified, so it cannot be checked
+		elif [[ -n ${open_writers[$st[device]:$st[inode]]-} ]]; then
 			(( open_skipped++ ))
 		else
 			eligible+=("$f")
@@ -228,15 +278,36 @@ after=$(disk_kb "${targets[@]}")
 if (( open_skipped > 0 )); then
 	skip_block+="Skipped $open_skipped file(s) open for writing"$'\n'
 fi
+if (( gone > 0 )); then
+	skip_block+="Skipped $gone file(s) that disappeared or could not be read"$'\n'
+fi
+
+if (( guard_failed )); then
+	alert "Compression stopped" "Could not list the files that are open for writing, so the remaining files were left alone.
+Files handed to applesauce before that: $compressed_count of $#files
+${skip_block}"
+	exit 1
+fi
 
 if (( compressed_count == 0 )); then
-	alert "Nothing to compress" "Every uncompressed file in the selection was open for writing.
+	alert "Nothing to compress" "Every uncompressed file in the selection was skipped.
 ${skip_block}"
 	exit 0
 fi
 
+# What is still uncompressed now, besides the files skipped above. "-compressed"
+# tests the one flag; without the dash find wants no other flag to be set.
+count_files() { /usr/bin/find "${targets[@]}" -type f "$@" -print0 2>/dev/null | /usr/bin/tr -dc '\0' | /usr/bin/wc -c }
+left=$(( $(count_files ! -flags -compressed) - open_skipped ))
+locked=$(( $(count_files ! -flags -compressed -flags +uchg,schg) ))
+if (( left > 0 )); then
+	skip_block+="Not compressed: $left file(s) — no space to gain, or not possible"$'\n'
+	(( locked > 0 )) && skip_block+="• $locked of the uncompressed files are locked"$'\n'
+fi
+
 if (( rc != 0 )); then
-	alert "Compression failed" "$output"
+	alert "Compression failed" "$output
+${skip_block}"
 	exit 1
 fi
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build "AFSC Finder Menu.app" — a host app carrying a FinderSync .appex that
-# puts two items at the TOP LEVEL of the Finder context menu.
+# puts the menu items at the TOP LEVEL of the Finder context menu.
 #
 # macOS-only by design. Needs Command Line Tools (swiftc + codesign); Xcode is
 # not required.
@@ -100,8 +100,10 @@ PLIST
 # --- sign (ad-hoc) --------------------------------------------------------
 # Inside-out: extension first, then the app that contains it. Only the extension
 # carries the sandbox entitlements — pkd requires them, the host app does not.
+# The host gets the hardened runtime instead, so other programs cannot load code
+# into it, and the entitlement that lets menu item scripts control other apps.
 codesign --force --sign - --timestamp=none --entitlements "$HERE/ext.entitlements" "$EXT"
-codesign --force --sign - --timestamp=none "$APP"
+codesign --force --sign - --timestamp=none --options runtime --entitlements "$HERE/host.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
 
 echo "built: $APP"

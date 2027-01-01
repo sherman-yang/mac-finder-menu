@@ -58,7 +58,13 @@ done
 
 for bundle in "$HERE/quick-actions/build/"*.workflow; do
 	name=$(basename "$bundle")
-	rm -rf "$SERVICES/$name"
+	# Same name but without our marker: it may be the user's own, so keep it.
+	if [ -e "$SERVICES/$name" ] && ! /usr/bin/plutil -extract "$OWNER_KEY" raw -o - \
+		"$SERVICES/$name/Contents/Info.plist" >/dev/null 2>&1; then
+		echo "    WARNING: kept your own \"$name\"; rename or delete it, then run install.sh again" >&2
+		continue
+	fi
+	rm -rf "${SERVICES:?}/$name"
 	/usr/bin/ditto "$bundle" "$SERVICES/$name"
 	echo "    $name"
 done

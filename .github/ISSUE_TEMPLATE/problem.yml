@@ -1,0 +1,36 @@
+name: Problem
+description: A menu item is missing or does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Any language is fine. Please remove private file names from texts and pictures.
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.6, Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you click, and what happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is the file or folder?
+      options:
+        - A normal local folder
+        - Desktop or Documents with iCloud turned on
+        - An external or network volume
+        - I am not sure
+    validations:
+      required: true
+  - type: textarea
+    id: registered
+    attributes:
+      label: Output of this command
+      description: "`pluginkit -m -v -i local.afsc.FinderMenu.Extension`"

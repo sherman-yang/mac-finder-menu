@@ -7,7 +7,7 @@ Everything here was measured on this machine, not recalled from documentation.
 
 Sections 1–3 cover getting a custom item into the Finder context menu at all —
 the part of this project that is reusable for any menu item. Section 4 covers
-the compression behaviour behind the two items that ship with it.
+the compression behaviour behind two of the items that ship with it.
 
 ---
 
@@ -101,8 +101,17 @@ container's view of the spool path as a belt-and-braces fallback, so delivery
 no longer depends on which home the extension ended up with. The
 host drains the spool on every launch: requests are claimed by atomic rename
 so two concurrent instances never run one twice, anything older than 60 s is
-discarded as stale rather than replayed, and an empty spool means the launch
-was a real double-click, which gets the explainer dialog.
+discarded as stale rather than replayed. Age is judged once, when the instance
+starts, so a request that waits behind a long script is still run. An empty
+spool has two meanings: if the directory changed in the last 30 s, another
+instance took the click and this one exits quietly; otherwise the launch was a
+real double-click, which gets the explainer dialog.
+
+The host is signed with the hardened runtime, so other programs cannot load code
+into an unsandboxed app that runs scripts. Scripts run as its children, and
+`host.entitlements` carries `com.apple.security.automation.apple-events` so that
+they can still ask to control other apps with AppleScript. That entitlement is a
+precaution: whether scripts need it was not measured.
 
 ### A sandboxed writer stamps every file it creates with `com.apple.quarantine`
 
@@ -131,9 +140,13 @@ checking the xattrs before and after.
 Cleanup for anything damaged by an older build:
 
 ```sh
-find <dir> -type f -xattrname com.apple.quarantine      # fast audit, single pass
-xattr -dr com.apple.quarantine <dir>                    # strip
+tools/repair-quarantine.sh <dir>            # report only
+tools/repair-quarantine.sh --apply <dir>    # remove the marks
 ```
+
+The tool removes only marks whose agent is `AFSCFinderExtension`. A blanket
+`xattr -dr com.apple.quarantine` would also strip genuine quarantine from
+downloads.
 
 ### What the inherited sandbox still blocks: process visibility
 
@@ -338,8 +351,18 @@ Two things about the detection were worth measuring:
   few seconds, which keeps each file's check moments old instead of
   run-duration old.
 
+**Match open files by device and inode, not by path.** The path `lsof` prints is
+not the path a script was given. Measured on macOS 27.2.1 with a file held open
+for writing, comparing paths missed it in three cases: a selection that goes
+through a symlink (`/tmp` and `/private/tmp`), a backslash in the name, and a
+Chinese name without a UTF-8 locale, which is what apps started by launchd get.
+Each time the file was replaced and the later write was lost. `lsof -F aDi`
+against zsh's `zstat` (`device`, `inode`) caught all three. `lsof` prints the
+device in hex, `zstat` in decimal.
+
+If `lsof` lists nothing at all, it did not work, because the script itself has
+files open. The action then stops instead of compressing without protection.
+
 Residual limits, by design: a file opened inside the remaining seconds-wide
-window is still missed (a race, where without the guard it was a certainty); an
-unprivileged lsof cannot see files held open by root daemons; and a path
-containing a newline can never match lsof's newline-delimited output, so it
-fails open — compressed, exactly as before the guard existed.
+window is still missed (a race, where without the guard it was a certainty), and
+an unprivileged lsof cannot see files held open by root daemons.

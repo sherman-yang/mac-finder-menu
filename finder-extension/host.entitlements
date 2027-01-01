@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The host runs with the hardened runtime. Menu item scripts run as its
+	     children, and this lets them ask for permission to control other apps
+	     with AppleScript. -->
+	<key>com.apple.security.automation.apple-events</key><true/>
+</dict>
+</plist>
