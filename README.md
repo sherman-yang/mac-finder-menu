@@ -176,7 +176,7 @@ Per-menu-item requirements, each reported in a dialog if missing:
 - **Compress (APFS Transparent)** needs `applesauce`. It uses the one from Homebrew
   (`/opt/homebrew/bin` or `/usr/local/bin`). If there is none, `install.sh` downloads
   the official release, checks its SHA-256 checksum and puts it into
-  `~/Library/Application Support/AFSCFinderMenu/bin`.
+  `~/Library/Application Support/mac-finder-menu/bin`.
 - **Open in VS Code (New Window)** and **Add to VS Code Workspace** need Visual
   Studio Code in `/Applications` or `~/Applications` (Spotlight is used as a
   fallback). Adding to an existing workspace additionally needs the bundled
@@ -304,14 +304,15 @@ tools/repair-quarantine.sh --apply <dir>    # remove the marks
 ```
 
 Removes the app, the Quick Actions that carry this project's marker, and the
-folder `~/Library/Application Support/AFSCFinderMenu`, which passes menu clicks to
-the host app and holds the downloaded `applesauce`. The project folder stays.
+two folders in `~/Library/Application Support`: `AFSCFinderMenu`, which passes menu
+clicks to the host app, and `mac-finder-menu`, which holds the downloaded
+`applesauce`. The project folder stays.
 
 Files compressed by the bundled action are untouched and stay readable —
 compression is a filesystem feature, not something this tool has to be present
 for. To undo the compression itself, run `applesauce decompress <path>`. With the
 downloaded copy, do that before uninstalling:
-`~/Library/Application\ Support/AFSCFinderMenu/bin/applesauce decompress <path>`.
+`~/Library/Application\ Support/mac-finder-menu/bin/applesauce decompress <path>`.
 
 ## Layout
 

@@ -21,14 +21,25 @@ APP_NAME="AFSC Finder Menu"
 EXT_ID="local.afsc.FinderMenu.Extension"
 APP_DEST="/Applications/$APP_NAME.app"
 SERVICES="$HOME/Library/Services"
-SUPPORT="$HOME/Library/Application Support/AFSCFinderMenu"   # removed by uninstall.sh
+# Not inside AFSCFinderMenu: the sandboxed extension may write there, and the
+# compress item runs this program outside the sandbox.
+TOOLS="$HOME/Library/Application Support/mac-finder-menu/bin"   # removed by uninstall.sh
+OLD_TOOLS="$HOME/Library/Application Support/AFSCFinderMenu/bin"
 OWNER_KEY="MacFinderMenuOwned"     # must match build_quickactions.py
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-# To raise the version, take the checksums from sha256.sum of that release.
+# To raise the version, take the checksums of the archives from sha256.sum of that
+# release, and those of the programs from the unpacked archives.
 APPLESAUCE_VERSION="0.5.30"
-APPLESAUCE_SHA_ARM="a9056a441e266360718dff3803f26bf9ae3e693bba11eb38030b9b4772a0f80d"
-APPLESAUCE_SHA_INTEL="80b0ee7e6aba7cdc5b2f323f3e7c296b406bd9da5193000059601486d0527222"
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+	APPLESAUCE_NAME="applesauce-cli-aarch64-apple-darwin"
+	APPLESAUCE_ARCHIVE_SHA="a9056a441e266360718dff3803f26bf9ae3e693bba11eb38030b9b4772a0f80d"
+	APPLESAUCE_SHA="930a613509fa1db336f3810a59c7c1747d2241630ebac8629bef651896ff0a8b"
+else
+	APPLESAUCE_NAME="applesauce-cli-x86_64-apple-darwin"
+	APPLESAUCE_ARCHIVE_SHA="80b0ee7e6aba7cdc5b2f323f3e7c296b406bd9da5193000059601486d0527222"
+	APPLESAUCE_SHA="264f25c52d77c5d105ed07dae4c5e267f1064b5d7cd6082b2ceb0982a0bdc8ab"
+fi
 
 die() {
 	printf 'error: %s\n' "$*" >&2
@@ -65,6 +76,10 @@ install_command_line_tools() {
 	echo "    installed"
 }
 
+sha256_is() {
+	printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c - >/dev/null 2>&1
+}
+
 # The same places, in the same order, as in scripts/compress.zsh.
 find_applesauce() {
 	local candidate
@@ -74,29 +89,22 @@ find_applesauce() {
 			return 0
 		fi
 	done
-	# Our own copy counts only in the version named above.
-	candidate="$SUPPORT/bin/applesauce"
-	[ -x "$candidate" ] && [ "$("$candidate" --version 2>/dev/null)" = "applesauce-cli $APPLESAUCE_VERSION" ] || return 1
-	printf '%s\n' "$candidate"
+	# Our own copy counts only if it is exactly the program of the release above.
+	[ -x "$TOOLS/applesauce" ] && sha256_is "$TOOLS/applesauce" "$APPLESAUCE_SHA" || return 1
+	printf '%s\n' "$TOOLS/applesauce"
 }
 
 download_applesauce() {
-	local arch sha name tmp status=1
-	if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
-		arch=aarch64 sha=$APPLESAUCE_SHA_ARM
-	else
-		arch=x86_64 sha=$APPLESAUCE_SHA_INTEL
-	fi
-	name="applesauce-cli-$arch-apple-darwin"
+	local tmp status=1
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/mac-finder-menu.XXXXXX") || return 1
 	if curl -fsSL --retry 2 --connect-timeout 20 -o "$tmp/a.tar.xz" \
-		"https://github.com/Dr-Emann/applesauce/releases/download/applesauce-cli-v$APPLESAUCE_VERSION/$name.tar.xz" &&
-		printf '%s  %s\n' "$sha" "$tmp/a.tar.xz" | shasum -a 256 -c - >/dev/null &&
+		"https://github.com/Dr-Emann/applesauce/releases/download/applesauce-cli-v$APPLESAUCE_VERSION/$APPLESAUCE_NAME.tar.xz" &&
+		sha256_is "$tmp/a.tar.xz" "$APPLESAUCE_ARCHIVE_SHA" &&
 		tar -xJf "$tmp/a.tar.xz" -C "$tmp" &&
-		mkdir -p "$SUPPORT/bin" &&
-		cp "$tmp/$name/applesauce" "$SUPPORT/bin/applesauce.new" &&
-		chmod 755 "$SUPPORT/bin/applesauce.new" &&
-		mv -f "$SUPPORT/bin/applesauce.new" "$SUPPORT/bin/applesauce"; then
+		mkdir -p "$TOOLS" &&
+		cp "$tmp/$APPLESAUCE_NAME/applesauce" "$TOOLS/applesauce.new" &&
+		chmod 755 "$TOOLS/applesauce.new" &&
+		mv -f "$TOOLS/applesauce.new" "$TOOLS/applesauce"; then
 		status=0
 	fi
 	rm -rf "$tmp"
@@ -105,10 +113,11 @@ download_applesauce() {
 
 COMPRESS_READY=1
 install_applesauce() {
+	rm -rf "$OLD_TOOLS"
 	find_applesauce >/dev/null && return 0
 	echo "==> installing applesauce $APPLESAUCE_VERSION"
 	if download_applesauce && find_applesauce >/dev/null; then
-		echo "    $SUPPORT/bin/applesauce"
+		echo "    $TOOLS/applesauce"
 	else
 		COMPRESS_READY=0
 		echo "    WARNING: that did not work; everything except the compress item is installed" >&2

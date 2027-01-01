@@ -6,7 +6,7 @@ zmodload -F zsh/stat b:zstat
 # The first one found is used; install.sh puts its own copy in the last place.
 APPLESAUCE=""
 for candidate in /opt/homebrew/bin/applesauce /usr/local/bin/applesauce \
-	"$HOME/Library/Application Support/AFSCFinderMenu/bin/applesauce"; do
+	"$HOME/Library/Application Support/mac-finder-menu/bin/applesauce"; do
 	[[ -x $candidate ]] && { APPLESAUCE=$candidate; break }
 done
 SF_RESTRICTED=0x80000     # SIP flag on /System, /usr, /bin, /sbin

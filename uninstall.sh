@@ -11,7 +11,8 @@ EXT_ID="local.afsc.FinderMenu.Extension"
 APP_DEST="/Applications/$APP_NAME.app"
 SERVICES="$HOME/Library/Services"
 OWNER_KEY="MacFinderMenuOwned"     # must match build_quickactions.py
-SUPPORT="$HOME/Library/Application Support/AFSCFinderMenu"   # menu clicks, downloaded applesauce
+SUPPORT="$HOME/Library/Application Support/AFSCFinderMenu"   # spool for menu clicks
+TOOLS="$HOME/Library/Application Support/mac-finder-menu"   # downloaded applesauce
 
 if [ -d "$APP_DEST" ]; then
 	pluginkit -r "$APP_DEST/Contents/PlugIns/AFSCFinderExtension.appex" 2>/dev/null || true
@@ -29,10 +30,11 @@ for bundle in "$SERVICES"/*.workflow; do
 	echo "removed $bundle"
 done
 
-if [ -d "$SUPPORT" ]; then
-	rm -rf "$SUPPORT"
-	echo "removed $SUPPORT"
-fi
+for folder in "$SUPPORT" "$TOOLS"; do
+	[ -d "$folder" ] || continue
+	rm -rf "$folder"
+	echo "removed $folder"
+done
 
 /System/Library/CoreServices/pbs -flush 2>/dev/null || true
 killall Finder 2>/dev/null || true

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Security: the downloaded `applesauce` is now in a folder that the sandboxed
+  Finder extension can't write to. The copy from 1.1.0 is removed.
+- `install.sh` checks an existing copy by its SHA-256 checksum.
+
 ## 1.1.0
 
 - One command installs and updates everything. `install.sh` downloads the project
