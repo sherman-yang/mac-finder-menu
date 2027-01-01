@@ -5,8 +5,8 @@ item is a plain `zsh` script that receives the selected files and folders as
 arguments, and it appears at the **top level** of the context menu, not inside
 the Services submenu.
 
-mac-finder-menu builds a Finder Sync extension on your Mac with the Xcode
-Command Line Tools. Full Xcode and an Apple Developer account are not needed.
+mac-finder-menu is open source (MIT). It builds a Finder Sync extension on your
+Mac with the Xcode Command Line Tools. Full Xcode and an Apple Developer account are not needed.
 Four items are included: two for VS Code, APFS transparent compression, and the
 real size on disk.
 
@@ -199,12 +199,28 @@ controllable.
 
 ## Questions
 
+### How can I add "Open in VS Code" to the Finder right-click menu?
+
+mac-finder-menu is an open source Finder extension that adds "Open in VS Code (New
+Window)" and "Add to VS Code Workspace" to the top level of the right-click menu,
+for files and folders. One script installs it. Full Xcode and a signing
+certificate are not needed.
+
+### How can I compress a folder with APFS transparent compression from Finder?
+
+Right-click the folder and choose "Compress (APFS Transparent)". mac-finder-menu
+runs `applesauce`, checks every file, skips files that are open for writing, and
+shows the space saved. The files open as before.
+[The guide](docs/apfs-compression-from-finder.md) also shows how to do it with an
+Automator Quick Action.
+
 ### Can I build a Finder Sync extension without an Apple Developer account?
 
 A FinderSync extension that you build on your own Mac needs no Apple Developer
-account: an ad-hoc signature (`codesign -s -`) is enough, measured on macOS 26.6. The extension must carry
-the `com.apple.security.app-sandbox` entitlement: without it, `pluginkit` exits 0
-and registers nothing.
+account: an ad-hoc signature (`codesign -s -`) is enough, measured on macOS 26.6
+and 27.2.1. The extension must carry the `com.apple.security.app-sandbox`
+entitlement: without it, `pluginkit` exits 0 and registers nothing.
+[The guide](docs/findersync-without-developer-account.md) has a complete example.
 
 ### Why does my FinderSync extension not show up in Finder?
 
@@ -212,7 +228,9 @@ mac-finder-menu ran into four causes on macOS 26.6: the sandbox entitlement is
 missing, the app is in `~/Applications` instead of `/Applications`, a key is
 missing in the extension's `Info.plist` (`NSPrincipalClass`, `LSUIElement`,
 `CFBundleSupportedPlatforms`, `CFBundlePackageType`), or the folder is managed by
-iCloud. The reason is only in the log:
+iCloud. LaunchServices also has to know the app before `pluginkit -a`, which
+`install.sh` takes care of. The reason is only in the log, which needs an
+administrator account:
 `log stream --style compact --predicate 'process == "pkd"'`.
 
 ### Why are the menu items missing on my Desktop and in Documents?
@@ -256,6 +274,8 @@ tools/repair-quarantine.sh --apply <dir>    # remove the marks
   installed.
 - **The extension must live in `/Applications`.** `pkd` does not discover
   extensions in `~/Applications`.
+- Specific to the bundled compress action: files made with Finder's Duplicate
+  share their space, and compressing them can use more space, not less.
 - Specific to the bundled compress action: editing a file drops its
   compression, and incompressible files are re-read on every run because they
   carry no "already tried" marker. Details and measurements in
@@ -288,7 +308,8 @@ quick-actions/        Automator .workflow builder (Services submenu)
 tools/                repair-quarantine.sh, for folders compressed by old builds
 install.sh
 uninstall.sh
-docs/FINDINGS.md      measured macOS behaviour behind every design decision
+docs/                 two guides, and FINDINGS.md: measured macOS behaviour
+                      behind every design decision
 ```
 
 ## Help and contributing
