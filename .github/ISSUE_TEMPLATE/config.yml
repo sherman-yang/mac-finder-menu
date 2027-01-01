@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question or share a menu item
+    url: https://github.com/sherman-yang/mac-finder-menu/discussions
+    about: For everything that is not a problem or an idea for a change
   - name: Questions and answers in the README
     url: https://github.com/sherman-yang/mac-finder-menu#questions
     about: Items missing on the Desktop, extension not showing up, and more

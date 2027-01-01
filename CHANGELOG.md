@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+
+- Security: another program on the same Mac could start the host app with a
+  prepared `ZDOTDIR` variable and run its own code inside the app. Menu item
+  scripts now run with `zsh -f` and a small, fixed environment.
+- Top-level scripts no longer read `~/.zshenv`, and their `PATH` holds only system
+  folders. Use full paths for other tools.
+
 ## 1.0
 
 First release.

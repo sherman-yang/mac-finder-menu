@@ -14,6 +14,8 @@ real size on disk.
 **Not for you if** you want a ready-made app with a settings window: menu items
 are declared in source, and you build and install from Terminal.
 
+![Drawing of a Finder right-click menu with your own script next to the four included items](docs/social-preview.png)
+
 ## Install
 
 ```sh
@@ -140,7 +142,9 @@ is actually compressed and how much is left on the table.
    that are no longer built, keyed on the `MacFinderMenuOwned` marker.
 
 The build copies every `scripts/*.zsh` into the host app, so there is nothing to
-edit in `build.sh`. To show a result, use `osascript`: `vscode.zsh` is a short
+edit in `build.sh`. Top-level items run with `zsh -f`, a UTF-8 locale and a `PATH`
+of system folders only, so write the full path of other tools, such as
+`/opt/homebrew/bin/applesauce`. To show a result, use `osascript`: `vscode.zsh` is a short
 example, `showsize.zsh` the most complete.
 
 ## Requirements
@@ -289,7 +293,9 @@ docs/FINDINGS.md      measured macOS behaviour behind every design decision
 
 ## Help and contributing
 
-[Open an issue](https://github.com/sherman-yang/mac-finder-menu/issues) for a
+Ask a question or share your own menu item in the
+[Discussions](https://github.com/sherman-yang/mac-finder-menu/discussions), and
+[open an issue](https://github.com/sherman-yang/mac-finder-menu/issues) for a
 problem or an idea. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to change and
 check the code, [SECURITY.md](SECURITY.md) how to report a security problem, and
 [CHANGELOG.md](CHANGELOG.md) what changed.

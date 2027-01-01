@@ -146,6 +146,27 @@ enum Host {
         return processed ? status : nil
     }
 
+    /// Everything a menu item script gets, built from scratch. Whoever starts this
+    /// app chooses its environment, and variables such as ZDOTDIR make the shell or
+    /// a tool it calls run foreign code under this app's name and permissions. So
+    /// nothing is passed on, and home and user come from the account record.
+    private static func scriptEnvironment() -> [String: String] {
+        var env = [
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "LANG": "en_US.UTF-8",
+        ]
+        if let pw = getpwuid(getuid()) {
+            env["HOME"] = String(cString: pw.pointee.pw_dir)
+            env["USER"] = String(cString: pw.pointee.pw_name)
+            env["LOGNAME"] = env["USER"]
+        }
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        if confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count) > 0 {
+            env["TMPDIR"] = String(cString: buffer)
+        }
+        return env
+    }
+
     private static func runScript(_ script: String, paths: [String]) -> Int32 {
         // Script names are internal identifiers, never paths.
         guard !script.contains("/"), !paths.isEmpty,
@@ -157,7 +178,9 @@ enum Host {
 
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        task.arguments = [scriptPath] + paths
+        // -f: no startup files from the user's home or from $ZDOTDIR.
+        task.arguments = ["-f", scriptPath] + paths
+        task.environment = scriptEnvironment()
         do {
             try task.run()
         } catch {

@@ -107,8 +107,17 @@ spool has two meanings: if the directory changed in the last 30 s, another
 instance took the click and this one exits quietly; otherwise the launch was a
 real double-click, which gets the explainer dialog.
 
-The host is signed with the hardened runtime, so other programs cannot load code
-into an unsandboxed app that runs scripts. Scripts run as its children, and
+The host is unsandboxed and runs scripts, so a program that gets its own code
+into it can act under the host's name. Two things guard against that, and the
+first is not enough alone. The hardened runtime is there to stop injected
+libraries, but it does not touch the environment of child processes: started
+with `ZDOTDIR` pointing at a prepared folder, a host that passed its environment
+on ran that folder's `.zshenv`, both directly and through `open --env` (measured
+on macOS 27.2.1). So the host starts scripts with `zsh -f` and builds their
+environment from scratch: `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG` and a
+`PATH` of system folders. Quick Actions are run by Automator, not by the host.
+
+Scripts run as children of the host, and
 `host.entitlements` carries `com.apple.security.automation.apple-events` so that
 they can still ask to control other apps with AppleScript. That entitlement is a
 precaution: whether scripts need it was not measured.

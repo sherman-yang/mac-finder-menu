@@ -41,8 +41,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>$APP_NAME</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>1.0.1</string>
+	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>$MIN_OS</string>
 	<!-- No Dock icon: broker launches (see host.swift) would otherwise flash one
 	     for every menu click. UI mode opts back in at runtime. -->
@@ -79,9 +79,9 @@ cat > "$EXT/Contents/Info.plist" <<PLIST
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>$EXT_NAME</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleShortVersionString</key><string>1.0.1</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>$MIN_OS</string>
 	<key>LSUIElement</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
@@ -100,8 +100,9 @@ PLIST
 # --- sign (ad-hoc) --------------------------------------------------------
 # Inside-out: extension first, then the app that contains it. Only the extension
 # carries the sandbox entitlements — pkd requires them, the host app does not.
-# The host gets the hardened runtime instead, so other programs cannot load code
-# into it, and the entitlement that lets menu item scripts control other apps.
+# The host gets the hardened runtime instead, against libraries injected into it
+# (host.swift covers the environment of the scripts), and the entitlement that
+# lets menu item scripts control other apps.
 codesign --force --sign - --timestamp=none --entitlements "$HERE/ext.entitlements" "$EXT"
 codesign --force --sign - --timestamp=none --options runtime --entitlements "$HERE/host.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
